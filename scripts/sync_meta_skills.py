@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""把元技能代码仓库 clone 或更新到 .claude/skills。
+"""把元技能代码仓库 clone 或更新到本技能的同级目录。
 
 用法:
     python sync_meta_skills.py [--repo URL ...] [--target DIR] [--dry-run]
@@ -8,6 +8,9 @@
 不传 --repo 时同步默认仓库:
     https://github.com/xudaren/create-skill.git
     https://github.com/xudaren/dynamic-soft-linking-skill.git
+
+不传 --target 时，目标目录为本技能目录的上级目录（即与技能目录同级）:
+按脚本位置 <技能目录>/scripts/sync_meta_skills.py 推导，与当前工作目录无关。
 
 规则:
     - 目标目录不存在该仓库 -> git clone
@@ -87,12 +90,9 @@ def repo_name(url: str) -> str:
 
 
 def default_target() -> Path:
-    result = run_git(["rev-parse", "--show-toplevel"])
-    if result.returncode == 0 and result.stdout.strip():
-        root = Path(result.stdout.strip())
-    else:
-        root = Path.cwd()
-    return root / ".claude" / "skills"
+    # 本文件位于 <技能目录>/scripts/sync_meta_skills.py：
+    # 上两级是技能目录，再上一级即与技能目录同级的集合目录
+    return Path(__file__).resolve().parent.parent.parent
 
 
 def same_path(left: str, right: Path) -> bool:
@@ -214,7 +214,7 @@ def report_header(target: Path, repos: List[str], dry_run: bool) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="把元技能代码仓库 clone 或更新到 .claude/skills。"
+        description="把元技能代码仓库 clone 或更新到本技能的同级目录。"
     )
     parser.add_argument(
         "--repo",
@@ -225,7 +225,7 @@ def main() -> int:
     parser.add_argument(
         "--target",
         default=None,
-        help="目标目录；默认取 Git 工作区根下的 .claude/skills",
+        help="目标目录；默认取本技能目录的上级目录（与技能目录同级）",
     )
     parser.add_argument(
         "--dry-run",
@@ -247,11 +247,7 @@ def main() -> int:
         print("[FAIL] 无法从 URL 推导目录名：" + "、".join(invalid), file=sys.stderr)
         return 2
 
-    try:
-        target = Path(args.target).expanduser() if args.target else default_target()
-    except GitError as exc:
-        print("[FAIL] " + str(exc), file=sys.stderr)
-        return 2
+    target = Path(args.target).expanduser() if args.target else default_target()
     target = target.resolve()
 
     report_header(target, repos, args.dry_run)
