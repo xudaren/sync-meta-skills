@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""把元技能代码仓库 clone 或更新到本技能的同级目录。
+"""把元技能代码仓库 clone 或更新到 sync-meta-skills 技能的同级目录。
 
 用法:
     python sync_meta_skills.py [--repo URL ...] [--target DIR] [--dry-run]
@@ -9,7 +9,7 @@
     https://github.com/xudaren/create-skill.git
     https://github.com/xudaren/dynamic-soft-linking-skill.git
 
-不传 --target 时，目标目录为本技能目录的上级目录（即与技能目录同级）:
+不传 --target 时，目标目录为 sync-meta-skills 技能目录的上级目录（即技能同级目录）:
 按脚本位置 <技能目录>/scripts/sync_meta_skills.py 推导，与当前工作目录无关。
 
 规则:
@@ -214,7 +214,7 @@ def report_header(target: Path, repos: List[str], dry_run: bool) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="把元技能代码仓库 clone 或更新到本技能的同级目录。"
+        description="把元技能代码仓库 clone 或更新到 sync-meta-skills 技能的同级目录。"
     )
     parser.add_argument(
         "--repo",
@@ -225,7 +225,7 @@ def main() -> int:
     parser.add_argument(
         "--target",
         default=None,
-        help="目标目录；默认取本技能目录的上级目录（与技能目录同级）",
+        help="目标目录；默认取 sync-meta-skills 技能目录的上级目录（即技能同级目录）",
     )
     parser.add_argument(
         "--dry-run",
