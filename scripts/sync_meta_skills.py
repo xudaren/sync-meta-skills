@@ -94,10 +94,23 @@ def normalize_url(url: str) -> str:
 
 def repo_name(url: str) -> str:
     value = url.strip().rstrip("/")
+    if value.startswith("git@") and ":" in value:
+        value = value.split(":", 1)[1]
     name = value.rsplit("/", 1)[-1]
     if name.endswith(".git"):
         name = name[:-4]
     return name
+
+
+def valid_repo_url(url: str) -> bool:
+    """接受 git 常见远程地址形式，并要求能推导出非空目录名。"""
+    value = url.strip()
+    if value.startswith(("https://", "http://", "ssh://", "git://", "file://")):
+        rest = value.split("://", 1)[1].strip("/")
+        return "/" in rest and bool(repo_name(value))
+    if value.startswith("git@"):
+        return ":" in value and bool(repo_name(value))
+    return False
 
 
 def default_target() -> Path:
@@ -162,14 +175,13 @@ def literal_pathspec(prefix: str) -> str:
 
 
 def is_squash_subtree(top: Path, prefix: str) -> bool:
-    """按提交信息判断前缀是否以 --squash 方式加入过。"""
+    """按提交信息判断前缀是否以 git subtree 方式加入过（同一提交需同时含两种标记）。"""
     result = run_git(
         [
             "-C",
             str(top),
             "log",
-            "-50",
-            "--format=%B",
+            "--format=%B%x00",
             "--fixed-strings",
             "--grep=git-subtree-dir: " + prefix,
         ]
@@ -177,15 +189,13 @@ def is_squash_subtree(top: Path, prefix: str) -> bool:
     if result.returncode != 0:
         return False
     dir_line = "git-subtree-dir: " + prefix
-    has_dir = False
-    has_split = False
-    for line in result.stdout.splitlines():
-        stripped = line.strip()
-        if stripped in (dir_line, dir_line + "/"):
-            has_dir = True
-        elif stripped.startswith("git-subtree-split:"):
-            has_split = True
-    return has_dir and has_split
+    for block in result.stdout.split("\x00"):
+        lines = [line.strip() for line in block.splitlines()]
+        has_dir = any(line in (dir_line, dir_line + "/") for line in lines)
+        has_split = any(line.startswith("git-subtree-split:") for line in lines)
+        if has_dir and has_split:
+            return True
+    return False
 
 
 def classify_subtree(
@@ -318,7 +328,13 @@ def clone_repo(url: str, dest: Path) -> Tuple[bool, str, str, str]:
     dest.parent.mkdir(parents=True, exist_ok=True)
     result = run_git(["clone", "--", url, str(dest)], timeout=NETWORK_TIMEOUT)
     if result.returncode != 0:
-        return False, "git clone 失败：" + stderr_tail(result), "", ""
+        message = "git clone 失败：" + stderr_tail(result)
+        try:
+            if dest.exists() and any(dest.iterdir()):
+                message += "；目标目录可能残留部分内容，请人工检查"
+        except OSError:
+            pass
+        return False, message, "", ""
     branch = current_branch(dest) or ""
     head = head_short(dest)
     if not head:
@@ -462,9 +478,13 @@ def main() -> int:
     if not repos:
         print("[FAIL] 仓库清单为空", file=sys.stderr)
         return 2
-    invalid = [url for url in repos if not repo_name(url)]
+    invalid = [url for url in repos if not valid_repo_url(url)]
     if invalid:
-        print("[FAIL] 无法从 URL 推导目录名：" + "、".join(invalid), file=sys.stderr)
+        print(
+            "[FAIL] 仓库 URL 格式不可识别（需 https://、git@ 等 git 地址）："
+            + "、".join(invalid),
+            file=sys.stderr,
+        )
         return 2
 
     target = Path(args.target).expanduser() if args.target else default_target()
@@ -535,7 +555,7 @@ def main() -> int:
             else:
                 action, reason = classify(dest, url)
         except GitError as exc:
-            print("  动作: FAIL")
+            print("  计划: FAIL" if args.dry_run else "  动作: FAIL")
             print("  原因: " + str(exc))
             print("")
             failed += 1
@@ -660,9 +680,9 @@ def main() -> int:
                         print("  动作: UPDATE")
                         print("  目录: " + str(dest))
                         line = (
-                            "  结果: OK  "
+                            "  结果: OK  分支="
                             + detail["branch"]
-                            + "  "
+                            + "  HEAD="
                             + detail["before"]
                             + " → "
                             + detail["after"]
